@@ -8,7 +8,7 @@ Q3Q4="${Q3Q4:-UD-Q3_K_XL UD-IQ4_XS UD-IQ4_NL UD-Q4_K_S UD-Q4_K_M UD-Q4_K_XL}"
 LOG=logs/memguard.log
 echo "[$(date +%H:%M:%S)] === run256k start (ctx=$CTX) ===" >> "$LOG"
 
-record() { echo "  [$$(date +%H:%M:%S)] $*" >> "$LOG"; }
+record() { echo "  [$(date +%H:%M:%S)] $*" >> "$LOG"; }
 mem() { memory_pressure | tail -1 | awk '{print "free_pct="$NF}'; }
 
 for q in $Q3Q4; do

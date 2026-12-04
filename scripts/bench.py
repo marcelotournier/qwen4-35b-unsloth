@@ -41,12 +41,11 @@ def mem_sample():
             except ValueError: pass
     sw = subprocess.run(["sysctl", "vm.swapusage"], capture_output=True, text=True).stdout
     used = None
-    for tok in sw.replace(",", " ").split():
-        if tok.endswith(("M", "G")) and used is not None and False:
-            pass
-    parts = sw.split()
-    try: used = float(parts[parts.index("used") + 1].rstrip("MG"))
-    except Exception: used = None
+    import re as _re
+    m = _re.search(r"used\s*=\s*([0-9][0-9,.]*)\s*([MG])", sw)
+    if m:
+        used = float(m.group(1).replace(",", ""))
+        if m.group(2) == "G": used *= 1024
     return {"free_pct": pct, "swap_used_mb": used}
 
 def complete(prompt, max_tokens, timeout=1800):
