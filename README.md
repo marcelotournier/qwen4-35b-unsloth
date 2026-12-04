@@ -31,6 +31,12 @@ Weights auto-restore from the SanDisk backup if missing. pi is wired to it: prov
 `omlx` → `http://127.0.0.1:8000/v1`, model id `oq4e-mtp`, 262144 context, thinking via
 chat-template kwargs. Smoke: `pi --provider omlx --model oq4e-mtp -p '...' --no-session`.
 
+### Configure pi with the champion — one-line prompt (paste into pi)
+
+```text
+Merge this provider into ~/.pi/agent/models.json (create the file if missing, preserve all existing providers and settings, merge do not overwrite), then do a pi smoketest: {"providers":{"omlx":{"baseUrl":"http://127.0.0.1:8000/v1","api":"openai-completions","apiKey":"1234","authHeader":true,"compat":{"supportsDeveloperRole":false,"supportsReasoningEffort":false,"thinkingFormat":"chat-template","chatTemplateKwargs":{"enable_thinking":{"$var":"thinking.enabled"},"preserve_thinking":true,"reasoning_effort":{"$var":"thinking.effort"}},"maxTokensField":"max_tokens","thinkingTokenBudgetField":"thinking_token_budget"},"models":[{"id":"oq4e-mtp","name":"Qwen4-35B-A3B oQ4e-mtp (champion)","reasoning":true,"input":["text","image"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":262144,"maxTokens":32768,"thinkingLevelMap":{"minimal":"low","low":"low","medium":"medium","high":"xhigh","xhigh":"xhigh","max":null}}]}}}
+```
+
 ## Quick start (llama.cpp experiments)
 
 ```sh
