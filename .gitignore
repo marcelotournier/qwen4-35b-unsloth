@@ -1,0 +1,9 @@
+# weights are never committed — backups live on /Volumes/SANDISK_SSD
+models/
+logs/
+*.gguf
+*.gguf_file
+*.safetensors
+*.safetensors.index.json
+*.bak
+.DS_Store
