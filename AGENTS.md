@@ -132,6 +132,35 @@ chunked prefill + GDN optimizations.
   engram = n-gram table, ~30% of a 4-bit quant; lazy SSD loading flags:
   `--load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU`.
 
+### 2026-12-04 ~01:20 — DFlash2 feasibility (blocker documented)
+- llama.cpp master has a full DFlash2 implementation (`src/models/dflash2.cpp`, arch
+  `LLM_ARCH_DFLASH` = "dflash", draft-dflash/draft-dflash2 spec types) with its OWN
+  tensor naming: `dflash_selector_{prev,next,hidden}`, per-layer `dflash_attn_conv_base/
+  dflash_attn_conv_proj/dflash_ffn_conv_*` (conv coefficient tensors, some derived).
+- The only Qwen4 drafter on HF is `RadixArk/Qwen4-35B-A3B-Dflash2`: 395M params, 81 plain
+  BF16 tensors (5 causal GQA layers, selector rank 256, aux layers [19,23,27,31,35],
+  sliding window 2048, verify width 8 = anchor + 7 proposals), written for SGLang.
+- Converting would mean writing a converter that maps plain GQA weights onto llama.cpp's
+  conv-coefficient layout (some tensors are computed, not stored) — genuine reverse
+  engineering, out of scope for today. Revisit when z-lab/unsloth publish a
+  Qwen4-35B DFlash2 GGUF (they did for Qwen3.8-27B: z-lab-Qwen3.8-27B-DFlash2-GGUF).
+- Meanwhile the MTP head embedded in every Qwen4 GGUF (draft-mtp, depth 2 recommended)
+  is the working spec decoder: 1.12–1.25× decode on llama.cpp, 1.14× on oMLX.
+
+### 2026-12-04 ~01:10 — oMLX wiring notes (for restarts)
+- `~/.omlx/model_settings.json` entry `oq3e-mtp`: qwen4_ple_ssd_offload=true (the SSD
+  N-gram Offload — 30.9 → 18.1 GB resident), trust_remote_code=true (oQ repos ship
+  tokenizer python), mtp_enabled=true, turboquant KV 8-bit. Toggle mtp_enabled and
+  restart `omlx serve` to A/B the MTP pass.
+- oMLX server REQUIRES its API key on every endpoint (auth.api_key in
+  ~/.omlx/settings.json). bench.py takes --api-key/--model; the Makefile bench target
+  injects the key from settings.json automatically.
+- oMLX warns when iogpu.wired_limit_mb (32 GB) < its static ceiling (34 GB) — we keep
+  the sysctl at 32768 on purpose (the ≥4 GB free rule beats oMLX's ceiling preference;
+  its own process enforcer ceiling is 29 GB anyway).
+- oMLX loads the model on the FIRST request (~5 s load); TTFT on a cold first request
+  includes warmup — benches after warmup are representative.
+
 ### 2026-12-04 ~00:10 — downloads + engram dedup
 - Downloaded all 6 Q3/Q4 quants (file1 each) + the single IQ4_NL engram (file2,
   11.52 GB) once; engram hard-linked into each quant dir (llama.cpp follows the split

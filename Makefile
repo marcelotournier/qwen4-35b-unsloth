@@ -95,9 +95,10 @@ status: ## server status, memory, swap
 test: ## smoke test against the running server
 	@bash scripts/serve_test.py "$(PORT)"
 
-bench: ## bench QUANT via the running server (prefill + decode); OUT=... SPEC=... override
-	@python3 scripts/bench.py --port "$(PORT)" --quant "$(QUANT)" --engine llama.cpp \
-	  --spec "$(SPEC)" --out "$(OUT)"
+bench: ## bench QUANT via the running server; OUT=... SPEC=... ENGINE=... MODEL=... override
+	@python3 scripts/bench.py --port "$(PORT)" --quant "$(QUANT)" --engine "$(ENGINE)" \
+	  --spec "$(SPEC)" --out "$(OUT)" --model "$(MODEL)" \
+	  --api-key "$(shell python3 -c 'import json;print(json.load(open("$(HOME)/.omlx/settings.json")).get("auth",{}).get("api_key",""))' 2>/dev/null)"
 
 bench-all: ## bench every downloaded quant: MTP d2 pass + no-spec pass, backup after each
 	@for q in $(Q3Q4); do \
