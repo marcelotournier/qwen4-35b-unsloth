@@ -12,16 +12,34 @@ Quants tested: **Q3 and Q4 Dynamic (UD) GGUFs only** (user restriction) — see
 [results/quants.md](results/quants.md) for the full matrix and
 [AGENTS.md](AGENTS.md) for the dev journal.
 
-## Quick start
+## Champion: oMLX `oq4e-mtp` (4-bit + MTP) — `make serve`
+
+The measured winner of the whole lab (see `results/256k.md`): fastest prefill of
+anything tested (4123–4585 tok/s), decode 124 tok/s single → 226 aggregate at conc 4,
+MTP gain 1.18×, 22.4 GB resident via SSD n-gram offload, 24–28 % memory free at 256k,
+swap flat.
+
+```sh
+make serve          # start the champion daemon (oMLX oq4e-mtp @ :8000)
+make logs           # tail the daemon log (proc/omlx-server.log)
+make logs-follow    # follow it
+make status         # daemon pid + memory + swap
+make stop           # stop the daemon (and any llama.cpp server)
+```
+
+Weights auto-restore from the SanDisk backup if missing. pi is wired to it: provider
+`omlx` → `http://127.0.0.1:8000/v1`, model id `oq4e-mtp`, 262144 context, thinking via
+chat-template kwargs. Smoke: `pi --provider omlx --model oq4e-mtp -p '...' --no-session`.
+
+## Quick start (llama.cpp experiments)
 
 ```sh
 make help
 make download QUANT=UD-Q4_K_XL      # pull weights+engram from HF
-make serve QUANT=UD-Q4_K_XL         # llama.cpp, MTP depth 2, port 8000
+make serve-llama QUANT=UD-Q4_K_XL   # llama.cpp, MTP depth 2, port 8000
 make test                           # smoke test
 make bench QUANT=UD-Q4_K_XL         # prefill/decode bench -> logs/bench-*.json
 make backup QUANT=UD-Q4_K_XL        # rsync to /Volumes/SANDISK_SSD
-make serve-omlx                     # oMLX oQ3e-mtp (SSD n-gram offload)
 make stop
 ```
 
