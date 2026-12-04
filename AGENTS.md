@@ -314,5 +314,8 @@ chunked prefill + GDN optimizations.
 - tmux window `pi-qwen4` (session 0) ran scripts/pi-smoke-qwen4.sh: test 1 replied
   exactly "qwen4 pi champion ok"; test 2 produced a correct two-sentence MoE/decode-
   bandwidth explanation. ~6 s total. Log: logs/pi-smoke-qwen4.log.
+- oq4e-mtp is also oMLX's **default model** now (model_settings is_default/is_favorite;
+  /health reports default_model=oq4e-mtp) — requests without a model field land on the
+  champion. Daemon restarted to apply; re-verified with a live completion.
 - Champion verified live before the pi test: curl chat completion replied
   "champion oq4e ok"; proc log shows MTP draft cycles (accept=3/6) — MTP active.
