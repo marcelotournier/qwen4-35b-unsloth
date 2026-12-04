@@ -49,6 +49,31 @@ UD-Q3_K_XL / UD-IQ4_XS decode faster (99–100 tok/s) at lower quality. MTP gain
 decode 1.12–1.25× and costs ~5–8% prefill. Decode is not monotonic in quant size:
 I-quants dequant cheaper than K-quants on this GPU path.
 
+## 256k context + concurrency 1–4 (`results/256k.md`)
+
+Both engines proven end-to-end at **ctx 262144** — 250k–256k-token prompts with a
+mid-document needle retrieved exactly:
+
+| engine | 256k single request | decode conc1 → conc4 (aggregate) | free mem | swap |
+| --- | --- | --- | --- | --- |
+| **oMLX oq3e-mtp (MTP)** | 256,028 tok, 3163 tok/s prefill ✓ | 133 → 264 | 24–40% | flat 1.9 GB |
+| oMLX oq4e-mtp (MTP, 4-bit) | — (guard ceiling) | 124 → 226 | 24–28% | flat 1.9 GB |
+| llama.cpp UD-Q3_K_XL (MTP d2, np1–4) | 250,117 tok, 1310 tok/s ✓ | 100 → 190 | 8–10% | flat 1.2 GB |
+| llama.cpp UD-IQ4_XS (MTP d2, np1–4) | — | 99 → 191 | 7–9% | flat 1.5 GB |
+
+- At 256k, llama.cpp fits only Q3_K_XL / IQ4_XS *with* MTP (8–10% / 7–9% free);
+  IQ4_NL/Q4_K_S/Q4_K_M fit only without the drafter; **UD-Q4_K_XL is impossible**
+  (3% free → memguard kill; Metal OOM). The 256k cost is a ~7 GB scheduler context
+  allocation that scales with the token pool, not with np — KV itself is only 128 MiB
+  (QSA = 1 KV layer).
+- oMLX keeps 24–40% free through the whole ladder (SSD n-gram offload) but its 29 GB
+  memory-guard ceiling aborts 256k single requests — raise
+  `memory.memory_guard_custom_ceiling_gb` to 32 (still ≥4 GB free).
+- DFlash2 for Qwen4: **works on llama.cpp** (`foobarbif` GGUF drafter, decode 83 vs MTP's
+  100 — MTP wins decode, dflash2 wins prefill); **oMLX does not support it for qwen4_moe**.
+- unsloth MLX-4bit does not load in oMLX 0.8.5 (loader shape bug); oQ4e-mtp is the
+  working 4-bit (fastest prefill measured: 4585 tok/s).
+
 ## DFlash2 status
 The Qwen4 DFlash2 drafter exists only as BF16 safetensors (`RadixArk/Qwen4-35B-A3B-Dflash2`,
 SGLang-targeted) — no GGUF exists anywhere yet, so llama.cpp's `--spec-type draft-dflash2`
