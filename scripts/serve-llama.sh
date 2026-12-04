@@ -20,7 +20,7 @@ F2="models/$QUANT/$QUANT-00002-of-00002.gguf"
 
 ARGS=( -m "$F1" --port "$PORT" -c "$CTX" -np "$NP" -fa on
        --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU
-       -ngl 999 -tb 0 -t 6 --no-webui --metrics )
+       -ngl 999 --no-webui --metrics )
 
 if [ "$SPEC" != "none" ]; then
   ARGS+=( --spec-type "$SPEC" --spec-draft-n-max "$DRAFT_N" )
