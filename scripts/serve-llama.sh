@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 QUANT="${1:?quant}"; PORT="${2:-8000}"; CTX="${3:-32768}"; NP="${4:-1}"
 SPEC="${5:-draft-mtp}"; DRAFT_N="${6:-2}"
 LOG="logs/serve-$QUANT.log"
+LLAMA_SERVER_BIN="${LLAMA_SERVER_BIN:-$HOME/tools/llama.cpp-src/build/bin/llama-server}"
+[ -x "$LLAMA_SERVER_BIN" ] || LLAMA_SERVER_BIN=$(command -v llama-server)
 mkdir -p logs
 
 bash scripts/stop.sh "$PORT" >/dev/null 2>&1 || true
@@ -27,11 +29,11 @@ if [ "$SPEC" != "none" ]; then
 fi
 
 echo "launching llama-server: $QUANT ctx=$CTX np=$NP spec=$SPEC depth=$DRAFT_N port=$PORT"
-nohup llama-server "${ARGS[@]}" > "$LOG" 2>&1 &
+nohup "$LLAMA_SERVER_BIN" "${ARGS[@]}" > "$LOG" 2>&1 &
 echo $! > logs/llama-server.pid
 
 for i in $(seq 1 120); do
-  if curl -s "http://127.0.0.1:$PORT/health" | grep -q '"status":ok'; then
+  if curl -s "http://127.0.0.1:$PORT/health" | grep -q '"status":"ok"'; then
     echo "server healthy on :$PORT (pid $(cat logs/llama-server.pid)) after ${i}s"
     bash scripts/memguard.sh verify "$(cat logs/llama-server.pid)" || exit 1
     grep -E "memory|KV|cache|n_ctx|spec" "$LOG" | tail -12 | sed 's/^/  /'

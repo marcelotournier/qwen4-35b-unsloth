@@ -15,6 +15,8 @@ HF      ?= https://huggingface.co
 REPO    := unsloth/Qwen4-35B-A3B-GGUF
 OMLX_M  := mlx-community/Qwen4-35B-A3B-oQ3e-mtp
 Q3Q4    := UD-Q3_K_XL UD-IQ4_XS UD-IQ4_NL UD-Q4_K_S UD-Q4_K_M UD-Q4_K_XL
+# llama.cpp 1.1.0 brew bottle predates Qwen4 support (#33626) — use the source build
+export LLAMA_SERVER_BIN ?= $(HOME)/tools/llama.cpp-src/build/bin/llama-server
 
 .PHONY: help quants download download-engram download-omlx serve serve-llama serve-omlx stop status test bench bench-all backup backup-all table commit push sync
 
@@ -93,17 +95,23 @@ status: ## server status, memory, swap
 test: ## smoke test against the running server
 	@bash scripts/serve_test.py "$(PORT)"
 
-bench: ## bench QUANT via the running server (prefill + decode)
-	@python3 scripts/bench.py --port "$(PORT)" --quant "$(QUANT)" --out "logs/bench-$(QUANT).json"
+bench: ## bench QUANT via the running server (prefill + decode); OUT=... SPEC=... override
+	@python3 scripts/bench.py --port "$(PORT)" --quant "$(QUANT)" --engine llama.cpp \
+	  --spec "$(SPEC)" --out "$(OUT)"
 
-bench-all: ## bench every downloaded quant (restarts server per quant)
+bench-all: ## bench every downloaded quant: MTP d2 pass + no-spec pass, backup after each
 	@for q in $(Q3Q4); do \
-	  if [ -d models/$$q ]; then \
-	    $(MAKE) --no-print-directory serve-llama QUANT=$$q; sleep 5; \
-	    $(MAKE) --no-print-directory bench QUANT=$$q; \
-	    $(MAKE) --no-print-directory stop; sleep 3; \
+	  if [ -d models/$$q/ ]; then \
+	    for spec in draft-mtp none; do \
+	      tag=mtp2; [ $$spec = none ] && tag=none; \
+	      $(MAKE) --no-print-directory serve-llama QUANT=$$q SPEC=$$spec CTX=16384 NP=1 || break; \
+	      sleep 2; \
+	      $(MAKE) --no-print-directory bench QUANT=$$q SPEC=$$tag OUT=logs/bench-$$q-$$tag.json || break; \
+	      $(MAKE) --no-print-directory stop >/dev/null; sleep 3; \
+	    done; \
+	    $(MAKE) --no-print-directory backup QUANT=$$q; \
 	  fi; \
-	done
+	done; $(MAKE) --no-print-directory table
 
 backup: ## rsync QUANT (or oq3e-mtp with QUANT=oq3e-mtp) to $(BACKUP)
 	@bash scripts/backup.sh "$(QUANT)" "$(BACKUP)"
