@@ -26,3 +26,31 @@ make stop
 ```
 
 GGUFs are gitignored — never commit weights. Backups live on the SanDisk SSD.
+
+## Results (M5 Max, 36 GB, ≥4 GB kept free)
+
+Decode = 256 new tokens greedy (MTP depth 2 on / off); prefill = 2k/8k-token prompts.
+Full matrix: [results/quants.md](results/quants.md).
+
+| engine | quant | decode MTP | decode none | prefill 8k (none) | resident |
+| --- | --- | --- | --- | --- | --- |
+| llama.cpp 1.1.0-dev | UD-Q3_K_XL | **100.3** | 80.5 | 1816 | ~19.4 GB |
+| llama.cpp | UD-IQ4_XS | 99.1 | 85.4 | 1790 | ~20.5 GB |
+| llama.cpp | UD-IQ4_NL | 88.7 | 79.5 | 1800 | ~21.6 GB |
+| llama.cpp | UD-Q4_K_S | 87.7 | 77.7 | 1786 | ~22.7 GB |
+| llama.cpp | UD-Q4_K_M | 88.0 | 76.4 | 1748 | ~23.7 GB |
+| llama.cpp | UD-Q4_K_XL | 93.0 | 78.3 | 1734 | ~24.7 GB |
+| oMLX 0.8.5 | oQ3e-mtp | **131.5** | 115.5 | **3961** | ~18.1 GB |
+
+**Verdicts:** overall winner = oMLX `oQ3e-mtp` with MTP (131.5 tok/s decode,
+3.6–4.0k tok/s prefill, ~18 GB resident thanks to SSD n-gram offload). On llama.cpp,
+UD-Q4_K_XL + MTP depth 2 is the biggest-quant balance (95.0% accuracy, decode 93 tok/s);
+UD-Q3_K_XL / UD-IQ4_XS decode faster (99–100 tok/s) at lower quality. MTP gains
+decode 1.12–1.25× and costs ~5–8% prefill. Decode is not monotonic in quant size:
+I-quants dequant cheaper than K-quants on this GPU path.
+
+## DFlash2 status
+The Qwen4 DFlash2 drafter exists only as BF16 safetensors (`RadixArk/Qwen4-35B-A3B-Dflash2`,
+SGLang-targeted) — no GGUF exists anywhere yet, so llama.cpp's `--spec-type draft-dflash2`
+cannot be used for Qwen4 today. Engram (SSD lazy loading) + embedded MTP are fully wired
+up. See AGENTS.md for the conversion feasibility notes.

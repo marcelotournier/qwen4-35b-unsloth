@@ -14,15 +14,21 @@ ap.add_argument("--quant", required=True)
 ap.add_argument("--engine", default="llama.cpp")
 ap.add_argument("--spec", default="none")
 ap.add_argument("--out", required=True)
+ap.add_argument("--api-key", default="")
+ap.add_argument("--model", default="")
 args = ap.parse_args()
 
 BASE = f"http://127.0.0.1:{args.port}"
 
 def complete(prompt, max_tokens, timeout=900):
-    body = json.dumps({"prompt": prompt, "max_tokens": max_tokens,
-                       "temperature": 0, "stream": False}).encode()
-    req = urllib.request.Request(f"{BASE}/v1/completions", body,
-                                 {"Content-Type": "application/json"})
+    payload = {"prompt": prompt, "max_tokens": max_tokens,
+               "temperature": 0, "stream": False}
+    if args.model:
+        payload["model"] = args.model
+    body = json.dumps(payload).encode()
+    hdr = {"Content-Type": "application/json"}
+    if args.api_key: hdr["Authorization"] = "Bearer " + args.api_key
+    req = urllib.request.Request(f"{BASE}/v1/completions", body, hdr)
     t0 = time.time()
     r = json.load(urllib.request.urlopen(req, timeout=timeout))
     return {"wall_s": round(time.time() - t0, 2), "timings": r.get("timings", r.get("usage", {}))}
@@ -39,9 +45,20 @@ res = {"quant": args.quant, "engine": args.engine, "spec": args.spec,
 
 def rate(entry, kind):
     t = entry["timings"]
-    n = t.get("prompt_n") if kind == "prefill" else t.get("predicted_n")
-    ms = t.get("prompt_ms") if kind == "prefill" else t.get("predicted_ms")
-    if not n or not ms or (kind == "prefill" and n < 500):
+    if kind == "prefill":
+        cached = (t.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0
+        n = (t.get("prompt_n") or t.get("prompt_tokens") or 0)
+        if t.get("prompt_tokens_per_second") and n - cached >= 500:
+            return round(t["prompt_tokens_per_second"], 1)
+        ms = t.get("prompt_ms") or (1000 * (t.get("prompt_eval_duration") or 0))
+        if not n or not ms or n - cached < 500:
+            return None
+        return round(1000 * (n - cached) / max(ms, 1), 1)
+    n = t.get("predicted_n") or t.get("completion_tokens") or 0
+    if t.get("generation_tokens_per_second") and n >= 100:
+        return round(t["generation_tokens_per_second"], 1)
+    ms = t.get("predicted_ms") or (1000 * (t.get("generation_duration") or 0))
+    if not n or not ms:
         return None
     return round(1000 * n / max(ms, 1), 1)
 

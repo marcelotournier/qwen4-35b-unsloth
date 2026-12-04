@@ -56,22 +56,59 @@ qwen4_35_unsloth/
   results/             <- committed: quant matrix + per-experiment notes (markdown)
 ```
 
-## ⏸ STATE at session close (2026-12-04 ~00:30)
+## ⏸ STATE at session close (2026-12-04 ~01:30)
 
-- Nothing running: no llama-server, no omlx server; port 8000 free; swap 0 MB used;
-  memory 91% free at start of session.
-- llama.cpp upgraded 1.0.0 → **1.1.0 build 12774** (Qwen4 support confirmed in release
-  notes: qwen4exp fixes, `--spec-type` gained draft-dflash/draft-dflash2).
-- oMLX upgraded 0.7.3 → **0.8.5** (macOS 26/27 DMG hand-installed per release-note
-  updater bug warning). `omlx --version` → 0.8.5.
-- Downloaded + backed up to SANDISK (`/Volumes/SANDISK_SSD/models/qwen4_35`):
-  UD-Q3_K_XL, UD-IQ4_XS, UD-IQ4_NL, UD-Q4_K_S, UD-Q4_K_M, UD-Q4_K_XL (both files each,
-  engram IQ4_NL deduped), mlx oQ3e-mtp (30.9 GB).
-- **Benchmarks: see `results/quants.md` — llama.cpp matrix DONE, oMLX DONE.**
-- Winner (llama.cpp): **UD-Q4_K_XL + MTP depth 2** (fast prefill AND fast decode at
-  ~24.7 GB resident, ≥4 GB free kept). oMLX: oQ3e-mtp SSD-offload 18.1 GB resident.
-- pi provider `modelserver` (127.0.0.1:8000) is still pointed at the OLD qwen3.8 server
-  config — port 8000 is dead unless a server from this repo runs.
+- Nothing running (all servers stopped at close; port 8000 free; swap 0 MB).
+- llama.cpp built from source: **~/tools/llama.cpp-src/build/bin/llama-server**
+  (v1.1.0-dev build 59b7165, 2026-12-03 master — brew 1.1.0 bottle predates Qwen4
+  tokenizer support #33626 and dies with `unknown pre-tokenizer type: 'qwen4'`).
+- oMLX 0.8.5 installed (DMG). Settings for `oq3e-mtp` live in ~/.omlx/model_settings.json
+  (SSD n-gram offload ON, trust_remote_code ON, mtp_enabled toggle, turboquant KV 8-bit).
+  oMLX API key: auth.api_key in ~/.omlx/settings.json (server 401s without it).
+- All weights downloaded + backed up to /Volumes/SANDISK_SSD/models/qwen4_35 (see table).
+  Main disk after: 66 GB free (models ≈ 135 GB).
+- **Winner: oMLX oQ3e-mtp (MTP on) — prefill 3.0–3.6k tok/s, decode 131.5 tok/s,
+  ~18 GB resident (SSD n-gram offload), 34–35% memory free.** On llama.cpp the winner is
+  **UD-Q4_K_XL + MTP depth 2** (decode 93.0, prefill ~1.6k) at 24.7 GB resident — the
+  biggest Q4 quant that still keeps ≥4 GB free; decode-wise UD-Q3_K_XL (100.3) and
+  UD-IQ4_XS (99.1) are faster but lower quality; UD-Q4_K_XL is the quality/speed balance
+  (95.0% accuracy per unsloth).
+- pi provider `modelserver` (127.0.0.1:8000) still points at the old qwen3.8 config;
+  both engines here answer on the same port if restarted.
+
+## Measured results (llama.cpp: ctx 16384, np=1, engram lazy-SSD; oMLX: SSD n-gram offload)
+
+Full table: results/quants.md. MTP = --spec-type draft-mtp --spec-draft-n-max 2
+(llama.cpp) / mtp_enabled (oMLX). Decode = 256 new tokens greedy; prefill = 2k/8k-token
+unique prompts (prefix-cache-safe). Median of 3.
+
+| engine | quant | resident | decode MTP | decode none | MTP gain | prefill 8k (none) | free% during |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| llama.cpp | UD-Q3_K_XL | ~19.4 GB | 100.3 | 80.5 | 1.25× | 1816 | 32% |
+| llama.cpp | UD-IQ4_XS | ~20.5 GB | 99.1 | 85.4 | 1.16× | 1790 | 29% |
+| llama.cpp | UD-IQ4_NL | ~21.6 GB | 88.7 | 79.5 | 1.12× | 1800 | 26% |
+| llama.cpp | UD-Q4_K_S | ~22.7 GB | 87.7 | 77.7 | 1.13× | 1786 | 22% |
+| llama.cpp | UD-Q4_K_M | ~23.7 GB | 88.0 | 76.4 | 1.15× | 1748 | 20% |
+| llama.cpp | UD-Q4_K_XL | ~24.7 GB | 93.0 | 78.3 | 1.19× | 1734 | 13–17% |
+| oMLX | oQ3e-mtp | ~18.1 GB | 131.5 | 115.5 | 1.14× | 3961 | 34% |
+
+Prefill (MTP pass, llama.cpp): 1414–1644 tok/s — MTP verification costs ~5–8% prefill
+vs none (~1.66–1.82k tok/s). oMLX prefill 2.9–4.0k tok/s (2–2.5× llama.cpp) thanks to
+chunked prefill + GDN optimizations.
+
+### Observations
+- Decode speed is NOT monotonic in quant size: Q3_K_XL (100.3) and IQ4_XS (99.1) beat
+  every Q4_K variant (87–93); K-quants (dequant-heavy groups) cost more than I-quants
+  here. Q4_K_XL (93.0) > Q4_K_M/Q4_K_S (~88) — the XL treatment buys ~5 tok/s back.
+- llama.cpp memory: weights are Metal-wired; UD-Q4_K_XL at ctx 16384 leaves 11–17% free
+  (~4–6 GB) — exactly the user's ≥4 GB line; Q4_K_M and below leave ≥20% (≥7 GB).
+- The shared IQ4_NL engram (file2) is byte-identical across ALL Q3/Q4 quants (same LFS
+  sha256 419b9385…): downloaded once, hard-linked into every quant dir (saves 57.6 GB).
+- Prompt prefix-cache traps bench scripts: repeat prompts report prompt_n≈4. bench.py
+  makes every prefill prompt unique and only trusts rates with ≥500 processed tokens.
+- DFlash2 for Qwen4: NO GGUF exists anywhere (only RadixArk BF16 safetensors, SGLang-
+  targeted, 395M params). llama.cpp's draft-dflash2 needs a drafter GGUF in its own
+  format — conversion is a stretch goal, see journal below.
 
 ## Journal
 
