@@ -56,7 +56,31 @@ qwen4_35_unsloth/
   results/             <- committed: quant matrix + per-experiment notes (markdown)
 ```
 
-## ⏸ STATE at session close (2026-12-04 ~01:45, final)
+## ⏸ STATE at session close (2026-12-04 ~10:45, after the 256k round)
+
+- Nothing running (servers stopped at close; port 8000 free; swap ~2 GB settling).
+- **256k round complete: `results/256k.md`** — llama.cpp np 1–4 + oMLX conc 1–4 at
+  ctx 262144, with memory-guard + swap telemetry, plus 256k single-request needle
+  proofs on BOTH engines (250k–256k prompts, needle retrieved exactly).
+- oMLX memory ceiling raised 29 → **32 GB** (`~/.omlx/settings.json`
+  `memory.memory_guard_custom_ceiling_gb`) — REQUIRED for 256k single requests (the
+  29 GB guard aborts them mid-prefill); still keeps ≥4 GB free.
+- New weights: models/oq4e-mtp (deleted from main after tests; SANDISK has it),
+  models/unsloth4bit (34 GB, oMLX loader bug — kept), models/dflash2-drafter (foobarbif
+  GGUF 431 MB), models/radixark-dflash2 (BF16 safetensors, for future oMLX).
+- **DFlash2 for Qwen4: WORKS on llama.cpp** (foobarbif GGUF, `--spec-type draft-dflash2
+  -md …`), decode 83 vs MTP 100 on Q3_K_XL@256k → MTP wins decode; dflash2 prefills
+  faster (no verify pass). oMLX: "DFlash is not supported for qwen4_moe".
+- **unsloth/Qwen4-35B-A3B-MLX-4bit fails to load in oMLX 0.8.5** (shape bug on
+  `block_inject_weight`: (4,2048) vs (4,1024)) — rejected; oQ4e-mtp is the working 4-bit.
+- **256k fit boundaries (llama.cpp, 32 GB Metal cap)**: Q3_K_XL + MTP np1–4 (8–10% free)
+  and IQ4_XS + MTP np1–4 (7–9%) are the only MTP configs that fit; IQ4_NL/Q4_K_S/Q4_K_M
+  fit only without the drafter (13/9/5–6%); Q4_K_XL impossible (3% → memguard kill,
+  Metal OOM with drafter). oMLX: 24–40% free through conc 4, swap flat ~1.9 GB.
+- To resume serving: `make serve QUANT=UD-Q3_K_XL CTX=262144` (llama.cpp) or
+  `make serve-omlx` (oMLX oq3e-mtp). 16k-era results remain in `results/quants.md`.
+
+## ⏸ STATE at session close (2026-12-04 ~01:45, first round)
 
 - Nothing running (all servers stopped at close; port 8000 free; swap 0 MB).
 - llama.cpp built from source: **~/tools/llama.cpp-src/build/bin/llama-server**
@@ -182,3 +206,73 @@ chunked prefill + GDN optimizations.
   `make serve-omlx` (oMLX oQ3e-mtp). `make test` smokes, `make bench`/`make table`
   regenerate results/quants.md. Re-check `sysctl iogpu.wired_limit_mb` = 32768 after
   any reboot (oMLX warns if it moved; llama.cpp needs it for the big quants).
+
+## Journal — 256k round (2026-12-04 ~06:30–10:45)
+
+### ~06:45 — 256k harness
+- bench.py rewritten: progressive concurrency ladder (--conc N = N parallel decode256
+  streams, aggregate + per-stream rates), 2 s memory sampler (free% + swap used) woven
+  through every bench set, oMLX API key + model auto-wiring. prefill32k set added.
+- memguard.sh reworked: record mode (VERIFY/SAMPLE append free%+swap to
+  logs/memguard.log); kills only in danger (free<5% or swap>4GB). MEMGUARD_STRICT=1
+  restores the 16k-era hard 10% rule — the 256k experiments need measurements, not
+  refusals. Rationale: with mmap (evictable weights) the kernel evicts clean weight
+  pages to protect the desktop; under generation the working set returns (free% dips
+  to 7–10% on the small quants) and recovers between requests (idle evictions showed
+  87–89% "free").
+- serve-llama.sh: `-cram 0` (prompt cache off — 8 GiB default is unaffordable at 256k),
+  `-ctxcp 4` (context checkpoints: 32/slot default would copy GBs), `--no-warmup`,
+  `-ub $UB` knob. dflash2 wired via `-md models/dflash2-drafter/dflash2-Q8_0.gguf`
+  (foobarbif GGUF, sha256-verified 1E439E77…).
+
+### ~07:00 — llama.cpp 256k physics (the load-bearing discovery)
+- KV cache at 256k is TINY: 128 MiB total (QSA = 1 KV layer, 256 dims, f16). The real
+  256k cost is the scheduler "context" allocation: ~6.8–7.0 GB, and it scales with the
+  POOL size (262144), NOT with np — np=4 measured context 6.99 GB vs np=1's 6.78 GB.
+  That makes the np ladder viable at 256k.
+- Metal cap 32768 MB decides everything: weights + ~7 GB context + ~1 GB compute +
+  drafter. Q3_K_XL (19.06 GB device model) + MTP = 27.2 GB → fits. IQ4_XS (20.5) → 28.6
+  → fits (7–9% free). IQ4_NL (21.6) + MTP ub512 = OOM at load (fit abort + command
+  buffer OOM) — fits with ub128 (compute 0.6→0.98 GB trade) but prefill halves; fits
+  fine with NO drafter (13% free). Q4_K_S/Q4_K_M fit only without drafter (9% / 5–6%).
+  Q4_K_XL: 3% free → memguard DANGER kill; Metal OOM with drafter. All measured and
+  recorded — that IS the memory-guard deliverable.
+- Matrix + conc ladder results in results/256k.md. Decode at 256k ≈ same as 16k
+  (Q3_K_XL 100.1, IQ4_XS 99.3); prefill 1546–1788 depending on quant/spec.
+- dflash2 (llama.cpp): works, decode 83.0 vs MTP 100.1 on Q3_K_XL np1 — MTP wins decode;
+  dflash2 prefill is faster (1706 vs 1585 @32k) since there's no verify pass.
+
+### ~07:30 — 256k single-request proofs (needle tests)
+- scripts/longctx.py: builds a ~256k-token prompt with a needle at 75% ("ZEBRA-4211-DELTA"),
+  sizes it via /tokenize (falls back to estimate for oMLX, which lacks /tokenize), sends
+  via chat completions with thinking off (raw completions made the model ramble and
+  "miss" the needle — chat format retrieved it cleanly).
+- llama.cpp UD-Q3_K_XL np1 mtp d2: 250,117 prompt tokens, prefill 1310 tok/s sustained,
+  191 s wall, needle RETRIEVED, 14% free, swap 1.94 GB flat.
+- oMLX oq3e-mtp: 256,028 prompt tokens, 3163 tok/s, 53 s wall, needle RETRIEVED, 23% free
+  post — after raising the guard ceiling 29→32 GB (at 29 GB the guard aborts mid-prefill:
+  "usage 29.9 GB > 28.1 GB hard watermark"; the PLE/n-gram rows fault in as the prompt
+  grows). Ceiling 32 GB keeps ≥4 GB free.
+
+### ~09:40 — oMLX conc ladder + 4-bit quants
+- oq3e-mtp @256k conc1–4: decode 132.9 single, aggregates 185.7/240.1/263.9; free 24–40%,
+  swap 1.90 GB FLAT through the whole ladder. MTP gain 1.17× (132.9 vs 113.4 none).
+  NOTE: the first "none" run was invalid — mtp_enabled had been restored to true;
+  re-ran with mtp_enabled=false for a true baseline.
+- oq4e-mtp (22.4 GB resident, PLE auto-forced to SSD by oMLX): decode 123.9 single,
+  aggregates 184.5/217.6/225.8, free 24–28%. MTP gain 1.18×. Prefill faster than oq3e
+  (4389–4585 vs 4103–4266). Backed up to SANDISK, deleted from main disk after tests.
+- unsloth/Qwen4-35B-A3B-MLX-4bit: oMLX 0.8.5 loader FAILS (shape (4,2048) vs (4,1024)
+  on attn_hyper_connection.block_inject_weight.weight) — rejected; weights kept on main
+  disk + SANDISK for a future oMLX fix. oQ4e-mtp is the working 4-bit.
+- DFlash2 on oMLX: settings accepted but the engine logs "DFlash is not supported for
+  oq4e-mtp (model_type=qwen4_moe)" and silently runs without a drafter — the resulting
+  "dflash2" benches are actually no-spec baselines (JSONs annotated). RadixArk BF16
+  safetensors downloaded + backed up for when oMLX adds qwen4 dflash support.
+
+### Makefile traps found this round
+- `$(shell python3 -c '…(…)…')` breaks make's paren parsing → 'missing separator' (moved
+  the oMLX API-key default into bench.py itself).
+- Heredoc python bodies cannot live in a Makefile recipe (a line starting at column 0
+  ends the rule) → moved to scripts/download_omlx.py.
+- macOS rsync (openrsync) has no --info=stats1.
