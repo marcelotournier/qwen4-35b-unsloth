@@ -56,6 +56,29 @@ qwen4_35_unsloth/
   results/             <- committed: quant matrix + per-experiment notes (markdown)
 ```
 
+## ⏸ STATE at session close (2026-12-04 ~11:30, champion serving)
+
+## CHAMPION (user-confirmed): oMLX oq4e-mtp — 4-bit + MTP @ 256k
+- `make serve` starts it as a background daemon (scripts/serve-champion.sh):
+  oMLX 0.8.5, model dir models/omlx/oq4e-mtp → models/oq4e-mtp, port 8000.
+- **Logs go to `proc/omlx-server.log`, pid `proc/omlx-server.pid`; `make logs` tails it**
+  (`make logs-follow` to follow). `make stop` stops it; `make status` shows the daemon pid.
+- Champion numbers (results/256k.md): prefill 4123–4585 tok/s (fastest of everything
+  tested), decode 124 tok/s single → 226 aggregate at conc 4, MTP gain 1.18×, 22.4 GB
+  resident via SSD n-gram offload, 24–28% memory free at 256k, swap flat. Weights live
+  on main disk (restored from SANDISK automatically by serve-champion.sh if missing)
+  and on /Volumes/SANDISK_SSD/models/qwen4_35/oq4e-mtp.
+- oMLX memory ceiling is 32 GB (~/.omlx/settings.json) — required for 256k single
+  requests; keeps ≥4 GB free.
+- pi is wired: provider `omlx` → http://127.0.0.1:8000/v1 (api key 1234, oMLX requires
+  it), model id **oq4e-mtp**, contextWindow 262144, thinking wired via
+  thinkingFormat chat-template + chatTemplateKwargs (enable_thinking/preserve_thinking/
+  reasoning_effort). Backup: ~/.pi/agent/models.json.bak-20261204-qwen4. The GLOBAL
+  defaultProvider/defaultModel was deliberately left untouched (it belongs to the live
+  mktresearch loop); pi reaches the champion with --provider omlx --model oq4e-mtp.
+- pi smoke PASSED in tmux window `pi-qwen4` (session 0): exact reply + coherent
+  technical answer, ~6 s total (scripts/pi-smoke-qwen4.sh → logs/pi-smoke-qwen4.log).
+
 ## ⏸ STATE at session close (2026-12-04 ~10:45, after the 256k round)
 
 - Nothing running (servers stopped at close; port 8000 free; swap ~2 GB settling).
@@ -276,3 +299,20 @@ chunked prefill + GDN optimizations.
 - Heredoc python bodies cannot live in a Makefile recipe (a line starting at column 0
   ends the rule) → moved to scripts/download_omlx.py.
 - macOS rsync (openrsync) has no --info=stats1.
+
+### 2026-12-04 ~11:30 — champion daemon + pi wiring
+- User confirmed **oq4e-mtp (4-bit, MTP) is the champion** → restored its weights from
+  SANDISK (35.2 GB) to models/oq4e-mtp (SANDISK backup remains).
+- scripts/serve-champion.sh: bg daemon via nohup, logs + pid in **proc/** (gitignored),
+  auto-restores weights from SANDISK if missing, memguard check/verify, health wait.
+  Makefile: `make serve` = champion; `make logs` / `make logs-follow` tail proc log;
+  `make status` shows the daemon pid; `make stop` kills it (also stops llama.cpp).
+- pi: provider `omlx` (127.0.0.1:8000, api key 1234) now serves model **oq4e-mtp**
+  (contextWindow 262144, reasoning true, thinking chat-template wiring preserved from
+  the proven Qwen3.8 setup; thinkingLevelMap high→xhigh). Global default untouched on
+  purpose (mktresearch's loop depends on it).
+- tmux window `pi-qwen4` (session 0) ran scripts/pi-smoke-qwen4.sh: test 1 replied
+  exactly "qwen4 pi champion ok"; test 2 produced a correct two-sentence MoE/decode-
+  bandwidth explanation. ~6 s total. Log: logs/pi-smoke-qwen4.log.
+- Champion verified live before the pi test: curl chat completion replied
+  "champion oq4e ok"; proc log shows MTP draft cycles (accept=3/6) — MTP active.

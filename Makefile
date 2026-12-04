@@ -18,7 +18,7 @@ Q3Q4    := UD-Q3_K_XL UD-IQ4_XS UD-IQ4_NL UD-Q4_K_S UD-Q4_K_M UD-Q4_K_XL
 # llama.cpp 1.1.0 brew bottle predates Qwen4 support (#33626) — use the source build
 export LLAMA_SERVER_BIN ?= $(HOME)/tools/llama.cpp-src/build/bin/llama-server
 
-.PHONY: help quants download download-engram download-omlx serve serve-llama serve-omlx stop status test bench bench-all backup backup-all table commit push sync
+.PHONY: help quants download download-engram download-omlx serve serve-champion serve-llama serve-omlx stop status logs test bench bench-all backup backup-all table commit push sync
 
 ### Serving lab
 help: ## show this help
@@ -60,7 +60,8 @@ link-engram: ## hard-link the shared engram into models/$(QUANT) as file2 (dedup
 download-omlx: ## download oMLX model (oQ3e-mtp) into models/
 	@python3 scripts/download_omlx.py
 
-serve: serve-llama ## alias for serve-llama
+serve: ## START THE CHAMPION (oMLX oq4e-mtp 4-bit + MTP) as a bg daemon; logs -> proc/
+	@bash scripts/serve-champion.sh
 
 serve-llama: ## llama.cpp server for QUANT (MTP $(SPEC) depth $(DRAFT_N), engram lazy-SSD)
 	@bash scripts/serve-llama.sh "$(QUANT)" "$(PORT)" "$(CTX)" "$(NP)" "$(SPEC)" "$(DRAFT_N)"
@@ -71,8 +72,15 @@ serve-omlx: ## oMLX server for oQ3e-mtp (SSD n-gram offload)
 stop: ## stop any server on $(PORT) (llama.cpp or omlx)
 	@bash scripts/stop.sh "$(PORT)"
 
-status: ## server status, memory, swap
+status: ## server status, memory, swap, champion daemon
 	@bash scripts/status.sh "$(PORT)"
+	@if [ -f proc/omlx-server.pid ]; then printf 'champion daemon: pid %s\n' "$$(cat proc/omlx-server.pid)"; fi
+
+logs: ## tail the champion daemon log (proc/omlx-server.log)
+	@tail -n 40 proc/omlx-server.log 2>/dev/null || echo "no proc/omlx-server.log yet"
+
+logs-follow: ## follow the champion daemon log
+	@tail -f proc/omlx-server.log 2>/dev/null || echo "no proc/omlx-server.log yet"
 
 test: ## smoke test against the running server
 	@bash scripts/serve_test.py "$(PORT)"

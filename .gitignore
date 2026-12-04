@@ -7,3 +7,4 @@ logs/
 *.safetensors.index.json
 *.bak
 .DS_Store
+proc/
