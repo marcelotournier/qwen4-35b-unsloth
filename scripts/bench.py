@@ -15,6 +15,14 @@ ap.add_argument("--engine", default="llama.cpp")
 ap.add_argument("--spec", default="none")
 ap.add_argument("--out", required=True)
 ap.add_argument("--api-key", default="")
+# oMLX endpoints require the server API key; default it from ~/.omlx/settings.json
+if not args.api_key:
+    try:
+        import os as _os
+        _cfg = json.load(open(_os.path.expanduser("~/.omlx/settings.json")))
+        args.api_key = _cfg.get("auth", {}).get("api_key", "")
+    except Exception:
+        pass
 ap.add_argument("--model", default="")
 args = ap.parse_args()
 

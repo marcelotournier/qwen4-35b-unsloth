@@ -56,7 +56,7 @@ qwen4_35_unsloth/
   results/             <- committed: quant matrix + per-experiment notes (markdown)
 ```
 
-## ⏸ STATE at session close (2026-12-04 ~01:30)
+## ⏸ STATE at session close (2026-12-04 ~01:45, final)
 
 - Nothing running (all servers stopped at close; port 8000 free; swap 0 MB).
 - llama.cpp built from source: **~/tools/llama.cpp-src/build/bin/llama-server**
@@ -168,3 +168,17 @@ chunked prefill + GDN optimizations.
 - mlx oQ3e-mtp downloaded to models/oq3e-mtp/ (30.9 GB).
 - Backup script: rsync to /Volumes/SANDISK_SSD/models/qwen4_35/<quant>/ after each
   experiment (hard links preserved via -H).
+
+### 2026-12-04 ~01:45 — final housekeeping
+- Makefile fixed twice for make-syntax traps: heredoc python bodies cannot live in a
+  recipe (line starting at column 0 ends the rule → 'missing separator'; moved to
+  scripts/download_omlx.py) and `$(shell python3 -c '…(…)…')` breaks make's paren
+  parsing (moved the oMLX API-key default into bench.py itself).
+- Everything committed & pushed to github.com/marcelotournier/qwen4-35b-unsloth (main).
+- Weights: models/ = 163 GB; SANDISK backup = 227 GB (6 UD quants + shared engram +
+  oq3e-mtp). Servers stopped; port 8000 closed; swap 478 MB used (settling), 83% free.
+- To resume serving: `make serve QUANT=UD-Q4_K_XL` (llama.cpp, needs
+  ~/tools/llama.cpp-src/build/bin/llama-server, LLAMA_SERVER_BIN env) or
+  `make serve-omlx` (oMLX oQ3e-mtp). `make test` smokes, `make bench`/`make table`
+  regenerate results/quants.md. Re-check `sysctl iogpu.wired_limit_mb` = 32768 after
+  any reboot (oMLX warns if it moved; llama.cpp needs it for the big quants).

@@ -58,25 +58,7 @@ link-engram: ## hard-link the shared engram into models/$(QUANT) as file2 (dedup
 	  echo "linked engram -> models/$(QUANT)/$(QUANT)-00002-of-00002.gguf"; fi
 
 download-omlx: ## download oMLX model (oQ3e-mtp) into models/
-	@mkdir -p models/oq3e-mtp
-	@python3 - <<'PYEOF'
-import json, urllib.request, os
-repo = "$(OMLX_M)"
-api = "https://huggingface.co/api/models/" + repo + "?blobs=true"
-d = json.load(urllib.request.urlopen(api))
-outdir = "models/oq3e-mtp"
-os.makedirs(outdir, exist_ok=True)
-for s in d.get("siblings", []):
-    fn, sz = s["rfilename"], s.get("size") or 0
-    if sz == 0: continue
-    dst = os.path.join(outdir, os.path.basename(fn))
-    if os.path.exists(dst) and os.path.getsize(dst) == sz:
-        print(f"skip {fn}"); continue
-    url = f"https://huggingface.co/{repo}/resolve/main/{fn}"
-    print(f">> {fn} ({sz/1e9:.2f} GB)")
-    urllib.request.urlretrieve(url, dst + ".part")
-    os.rename(dst + ".part", dst)
-PYEOF
+	@python3 scripts/download_omlx.py
 
 serve: serve-llama ## alias for serve-llama
 
@@ -97,8 +79,7 @@ test: ## smoke test against the running server
 
 bench: ## bench QUANT via the running server; OUT=... SPEC=... ENGINE=... MODEL=... override
 	@python3 scripts/bench.py --port "$(PORT)" --quant "$(QUANT)" --engine "$(ENGINE)" \
-	  --spec "$(SPEC)" --out "$(OUT)" --model "$(MODEL)" \
-	  --api-key "$(shell python3 -c 'import json;print(json.load(open("$(HOME)/.omlx/settings.json")).get("auth",{}).get("api_key",""))' 2>/dev/null)"
+	  --spec "$(SPEC)" --out "$(OUT)" --model "$(MODEL)"
 
 bench-all: ## bench every downloaded quant: MTP d2 pass + no-spec pass, backup after each
 	@for q in $(Q3Q4); do \
