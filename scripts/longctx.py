@@ -40,19 +40,25 @@ NEEDLE = "The magic access code is ZEBRA-4211-DELTA."
 tail = ("Now, from the very beginning of this document: " + NEEDLE +
         " Reply with only the magic access code, exactly as written.")
 
-# measure tokens per filler unit via the server's tokenizer
-n_tok = api("/tokenize", {"content": filler})["tokens"] if "tokens" in \
-        api("/tokenize", {"content": filler}) else None
-per_unit = len(api("/tokenize", {"content": filler})["tokens"])
-n_tail = len(api("/tokenize", {"content": tail})["tokens"])
-n_needle = len(api("/tokenize", {"content": NEEDLE + " "})["tokens"])
+# measure tokens per filler unit via the server's tokenizer (fallback: estimate)
+def ntok(s):
+    try:
+        return len(api("/tokenize", {"content": s})["tokens"])
+    except Exception:
+        return max(1, round(len(s) / 3.8))  # ~3.8 chars/token for this text
+per_unit = ntok(filler)
+n_tail = ntok(tail)
+n_needle = ntok(NEEDLE + " ")
 
 budget = args.target_tokens - n_tail
 needle_pos = int(budget * 0.75)
 n_pre = (needle_pos - n_needle) // per_unit
 n_post = max(0, (budget - n_needle - n_pre * per_unit)) // per_unit
 prompt = filler * n_pre + NEEDLE + " " + filler * n_post + tail
-real = len(api("/tokenize", {"content": prompt})["tokens"])
+try:
+    real = len(api("/tokenize", {"content": prompt})["tokens"])
+except Exception:
+    real = None
 print(f"built prompt: {real} tokens (target {args.target_tokens}, needle at ~{needle_pos})", flush=True)
 
 print("pre :", mem(), flush=True)
